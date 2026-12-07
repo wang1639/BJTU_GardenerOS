@@ -6,7 +6,7 @@ pub mod console;
 mod syscall;
 mod lang_items;
 
-use syscall::{sys_write, sys_exit, sys_yield};
+use syscall::{sys_write, sys_exit, sys_yield, sys_get_time};
 
 fn clear_bss() {
     unsafe extern "C" {
@@ -35,3 +35,6 @@ fn main() -> i32 {
 pub fn write(fd: usize, buf: &[u8]) -> isize { sys_write(fd, buf) }
 pub fn exit(exit_code: i32) -> isize { sys_exit(exit_code) }
 pub fn yield_() -> isize { sys_yield() }
+pub fn get_time() -> isize {
+    sys_get_time()
+}

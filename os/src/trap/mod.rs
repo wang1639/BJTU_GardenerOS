@@ -3,10 +3,16 @@ use core::arch::global_asm;
 use riscv::register::{
     mtvec::TrapMode,
     stvec,
-    scause::{self, Trap, Exception},
+    scause::{self, Trap, Exception, Interrupt},
     stval,
+    sie,
 };
 use crate::syscall::syscall;
+use crate::task::{
+    exit_current_and_run_next,
+    suspend_current_and_run_next,
+};
+use crate::timer::set_next_trigger;
 
 global_asm!(include_str!("trap.S"));
 
@@ -15,6 +21,10 @@ pub fn init() {
     unsafe {
         stvec::write(__alltraps as *const () as usize, TrapMode::Direct);
     }
+}
+
+pub fn enable_timer_interrupt() {
+    unsafe { sie::set_stimer(); }
 }
 
 #[unsafe(no_mangle)]
@@ -28,12 +38,17 @@ pub fn trap_handler(cx: &mut TrapContext) -> &mut TrapContext {
         }
         Trap::Exception(Exception::StoreFault) |
         Trap::Exception(Exception::StorePageFault) => {
-            println!("[kernel] PageFault in application, core dumped.");
-            panic!("Application error");
+            println!("[kernel] PageFault in application, bad addr = {:#x}, bad instruction = {:#x}, core dumped.", stval, cx.sepc);
+            exit_current_and_run_next();
         }
         Trap::Exception(Exception::IllegalInstruction) => {
             println!("[kernel] IllegalInstruction in application, core dumped.");
-            panic!("Application error");
+            exit_current_and_run_next();
+        }
+        // 时钟中断：抢占调度
+        Trap::Interrupt(Interrupt::SupervisorTimer) => {
+            set_next_trigger();
+            suspend_current_and_run_next();
         }
         _ => {
             panic!("Unsupported trap {:?}, stval = {:#x}!", scause.cause(), stval);
