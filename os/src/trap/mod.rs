@@ -1,34 +1,46 @@
+use core::arch::asm;
+use crate::config::TRAMPOLINE;
+
 mod context;
-use core::arch::global_asm;
+pub use context::{TrapContext, TaskContext};
+
+unsafe extern "C" {
+    fn __alltraps();
+    fn __restore();
+}
+
 use riscv::register::{
-    mtvec::TrapMode,
-    stvec,
-    scause::{self, Trap, Exception, Interrupt},
-    stval,
-    sie,
+    stvec, scause, stval, sepc,
+    scause::{Trap, Exception, Interrupt},
+    stvec::TrapMode,
 };
 use crate::syscall::syscall;
 use crate::task::{
-    exit_current_and_run_next,
+    current_user_token,
+    current_trap_cx,
     suspend_current_and_run_next,
+    exit_current_and_run_next,
 };
 use crate::timer::set_next_trigger;
 
-global_asm!(include_str!("trap.S"));
-
 pub fn init() {
-    unsafe extern "C" { fn __alltraps(); }
+    set_kernel_trap_entry();
+}
+fn set_kernel_trap_entry() {
     unsafe {
-        stvec::write(__alltraps as *const () as usize, TrapMode::Direct);
+        stvec::write(trap_from_kernel as *const () as usize, TrapMode::Direct);
+    }
+}
+fn set_user_trap_entry() {
+    unsafe {
+        stvec::write(TRAMPOLINE as *const () as usize, TrapMode::Direct);
     }
 }
 
-pub fn enable_timer_interrupt() {
-    unsafe { sie::set_stimer(); }
-}
-
 #[unsafe(no_mangle)]
-pub fn trap_handler(cx: &mut TrapContext) -> &mut TrapContext {
+pub fn trap_handler() -> ! {
+    set_kernel_trap_entry();
+    let cx = current_trap_cx();
     let scause = scause::read();
     let stval = stval::read();
     match scause.cause() {
@@ -45,7 +57,6 @@ pub fn trap_handler(cx: &mut TrapContext) -> &mut TrapContext {
             println!("[kernel] IllegalInstruction in application, core dumped.");
             exit_current_and_run_next();
         }
-        // 时钟中断：抢占调度
         Trap::Interrupt(Interrupt::SupervisorTimer) => {
             set_next_trigger();
             suspend_current_and_run_next();
@@ -54,7 +65,42 @@ pub fn trap_handler(cx: &mut TrapContext) -> &mut TrapContext {
             panic!("Unsupported trap {:?}, stval = {:#x}!", scause.cause(), stval);
         }
     }
-    cx
+    trap_return();
 }
 
-pub use context::TrapContext;
+#[unsafe(no_mangle)]
+pub fn trap_return() -> ! {
+    set_user_trap_entry();
+    let trap_cx_ptr = crate::config::TRAP_CONTEXT;
+    let user_satp = current_user_token();
+    let restore_va = __restore as *const () as usize - __alltraps as *const () as usize + crate::config::TRAMPOLINE;
+    unsafe {
+        asm!(
+            "fence.i",
+            "jr {restore_va}",
+            restore_va = in(reg) restore_va,
+            in("a0") trap_cx_ptr,
+            in("a1") user_satp,
+            options(noreturn)
+        );
+    }
+}
+
+#[unsafe(no_mangle)]
+pub fn trap_from_kernel() -> ! {
+    // 打印内核态异常关键寄存器：scause / sepc / stval
+    let scause_val = scause::read();
+    let sepc_val = sepc::read();
+    let stval_val = stval::read();
+    println!(
+        ">>> kernel trap debug: scause={:#x}, sepc={:#x}, stval={:#x}",
+        scause_val.bits(),
+        sepc_val,
+        stval_val
+    );
+    panic!("a trap from kernel!");
+}
+
+pub fn enable_timer_interrupt() {
+    unsafe { riscv::register::sie::set_stimer() }
+}

@@ -1,27 +1,30 @@
 .altmacro
 .macro SAVE_SN n
-    sd s\n, (\n+1)*8(sp)
+    sd s\n, (\n+2)*8(a0)
 .endm
 .macro LOAD_SN n
-    ld s\n, (\n+1)*8(sp)
+    ld s\n, (\n+2)*8(a1)
 .endm
     .section .text
     .globl __switch
 __switch:
-    addi sp, sp, -13*8
-    sd sp, 0(a0)
-    sd ra, 0(sp)
+    sd sp, 8(a0)
+    sd ra, 0(a0)
     .set n, 0
     .rept 12
         SAVE_SN %n
         .set n, n + 1
     .endr
-    ld sp, 0(a1)
-    ld ra, 0(sp)
+    ld ra, 0(a1)
     .set n, 0
     .rept 12
         LOAD_SN %n
         .set n, n + 1
     .endr
-    addi sp, sp, 13*8
+    ld sp, 8(a1)
+    ret
+
+    .globl strampoline
+strampoline:
+    # 任务首次运行：ra = 任务入口，sp 已经设置好
     ret

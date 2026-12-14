@@ -1,9 +1,7 @@
-use core::arch::global_asm;
-global_asm!(include_str!("switch.S"));
-
+use super::TaskContext;
 unsafe extern "C" {
     pub fn __switch(
-        current_task_cx_ptr2: *const usize,
-        next_task_cx_ptr2: *const usize
+        current_task_cx_ptr: *mut TaskContext,
+        next_task_cx_ptr: *const TaskContext
     );
 }

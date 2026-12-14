@@ -8,6 +8,10 @@ SECTIONS
     stext = .;
     .text : {
         *(.text.entry)
+        . = ALIGN(4K);
+        strampoline = .;
+        *(.text.trampoline);
+        . = ALIGN(4K);
         *(.text .text.*)
     }
     . = ALIGN(4K);
@@ -28,6 +32,7 @@ SECTIONS
     edata = .;
     .bss : {
         *(.bss.stack)
+        PROVIDE(sbss_with_stack = .);
         sbss = .;
         *(.bss .bss.*)
         *(.sbss .sbss.*)
