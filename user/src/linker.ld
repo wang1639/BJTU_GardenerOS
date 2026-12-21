@@ -8,15 +8,15 @@ SECTIONS
         *(.text.entry)
         *(.text .text.*)
     }
-    .rodata : {
+    .rodata ALIGN(4K) : {
         *(.rodata .rodata.*)
         *(.srodata .srodata.*)
     }
-    .data : {
+    .data ALIGN(4K) : {
         *(.data .data.*)
         *(.sdata .sdata.*)
     }
-    .bss : {
+    .bss ALIGN(4K) : {
         start_bss = .;
         *(.bss .bss.*)
         *(.sbss .sbss.*)

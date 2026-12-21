@@ -1,6 +1,13 @@
 use core::fmt::{self, Write};
-use super::write;
+use super::{read, write};
+const STDIN: usize = 0;
 const STDOUT: usize = 1;
+
+pub fn getchar() -> u8 {
+    let mut c = [0];
+    read(STDIN, &mut c);
+    c[0]
+}
 struct Stdout;
 impl Write for Stdout {
     fn write_str(&mut self, s: &str) -> fmt::Result {

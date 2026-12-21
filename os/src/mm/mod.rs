@@ -9,7 +9,7 @@ pub use heap_allocator::{init_heap,heap_test};
 pub use address::{PhysAddr,VirtAddr,PhysPageNum,VirtPageNum,VPNRange,StepByOne};
 #[allow(unused)]
 pub use frame_allocator::{FrameTracker,frame_alloc,init_frame_allocator,frame_allocator_test};
-pub use page_table::{PageTableEntry,PTEFlags,translated_byte_buffer};
+pub use page_table::{PageTableEntry, translated_byte_buffer, translated_refmut, translated_str};
 pub use memory_set::{MemorySet,KERNEL_SPACE,MapPermission,remap_test};
 
 pub fn init() {

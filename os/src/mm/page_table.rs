@@ -2,6 +2,8 @@ use bitflags::*;
 use super::{frame_alloc, PhysPageNum, FrameTracker, VirtPageNum, VirtAddr, StepByOne, PhysAddr};
 use alloc::vec::Vec;
 use alloc::vec;
+use alloc::string::String;
+use crate::config::PAGE_SIZE;
 
 bitflags! {
     pub struct PTEFlags: u8 {
@@ -125,6 +127,45 @@ impl PageTable {
     pub fn token(&self) -> usize {
         8usize << 60 | self.root_ppn.0
     }
+
+    fn translate_va(&self, va: VirtAddr, permissions: PTEFlags) -> Option<PhysAddr> {
+        let pte = self.find_pte(va.floor())?;
+        if !pte.flags().contains(PTEFlags::V | PTEFlags::U | permissions) {
+            return None;
+        }
+        let base = PhysAddr::from(pte.ppn());
+        Some(PhysAddr::from(base.0 + va.page_offset()))
+    }
+}
+
+pub fn translated_str(token: usize, ptr: *const u8) -> Option<String> {
+    let page_table = PageTable::from_token(token);
+    let mut addr = ptr as usize;
+    let mut bytes = Vec::new();
+    // App names are embedded from source filenames and fit in a single page.
+    for _ in 0..PAGE_SIZE {
+        let pa = page_table.translate_va(addr.into(), PTEFlags::R)?;
+        let byte = unsafe { (pa.0 as *const u8).read() };
+        if byte == 0 {
+            return String::from_utf8(bytes).ok();
+        }
+        bytes.push(byte);
+        addr = addr.checked_add(1)?;
+    }
+    None
+}
+
+pub fn translated_refmut<T>(token: usize, ptr: *mut T) -> Option<&'static mut T> {
+    let addr = ptr as usize;
+    let va = VirtAddr::from(addr);
+    if addr % core::mem::align_of::<T>() != 0 ||
+        core::mem::size_of::<T>() > PAGE_SIZE - va.page_offset()
+    {
+        return None;
+    }
+    let page_table = PageTable::from_token(token);
+    let pa = page_table.translate_va(va, PTEFlags::W)?;
+    Some(unsafe { pa.get_mut() })
 }
 
 pub fn translated_byte_buffer(token: usize, ptr: *const u8, len: usize) -> Vec<&'static mut [u8]> {

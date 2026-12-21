@@ -53,6 +53,15 @@ pub struct MapArea {
 }
 
 impl MapArea {
+    fn from_another(other: &Self) -> Self {
+        Self {
+            vpn_range: other.vpn_range,
+            data_frames: BTreeMap::new(),
+            map_type: other.map_type,
+            map_perm: other.map_perm,
+        }
+    }
+
     pub fn new(
         start_va: VirtAddr,
         end_va: VirtAddr,
@@ -134,6 +143,26 @@ pub struct MemorySet {
 }
 
 impl MemorySet {
+    pub fn from_existed_user(user_space: &Self) -> Self {
+        let mut memory_set = Self::new_bare();
+        memory_set.map_trampoline();
+        for area in &user_space.areas {
+            memory_set.push(MapArea::from_another(area), None);
+            for vpn in area.vpn_range {
+                let src = user_space.translate(vpn).unwrap().ppn();
+                let dst = memory_set.translate(vpn).unwrap().ppn();
+                dst.get_bytes_array().copy_from_slice(src.get_bytes_array());
+            }
+        }
+        memory_set
+    }
+
+    pub fn recycle_data_pages(&mut self) {
+        for mut area in self.areas.drain(..) {
+            area.unmap(&mut self.page_table);
+        }
+    }
+
     pub fn new_bare() -> Self {
         Self {
             page_table: PageTable::new(),
@@ -150,6 +179,13 @@ impl MemorySet {
             MapType::Framed,
             permission,
         ), None);
+    }
+
+    pub fn remove_area_with_start_vpn(&mut self, start_vpn: VirtPageNum) {
+        if let Some(index) = self.areas.iter().position(|area| area.vpn_range.get_start() == start_vpn) {
+            let mut area = self.areas.remove(index);
+            area.unmap(&mut self.page_table);
+        }
     }
     fn push(&mut self, mut map_area: MapArea, data: Option<&[u8]>) {
         map_area.map(&mut self.page_table);
